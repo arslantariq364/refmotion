@@ -42,6 +42,11 @@ def _load():
     return _session
 
 
+def available() -> bool:
+    """True when the detector model loaded (so 'nothing detected' is meaningful)."""
+    return _load() is not None
+
+
 def _grids() -> tuple[np.ndarray, np.ndarray]:
     g, s = [], []
     for stride in (8, 16, 32):

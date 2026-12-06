@@ -14,6 +14,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from common import FPS, H, W, JobError, ffmpeg, log, probe, run, threads
+import quality
 from footage import SOFT_FOCUS, TIGHT_FIT, Asset, keyword_match
 
 MAX_SHOT = 3.5
@@ -136,8 +137,12 @@ def _measure_fit(a: Asset, usable_end: float = 0.0) -> None:
         log(f"edit: subject detection skipped ({type(e).__name__})")
         return
     if not hit:
+        if detect.available():
+            a.seen = 0.0
+            a.score -= 1.0                   # no animal found in any sampled frame
         return
     _, _, seen, width = hit
+    a.seen = seen
     crop_frac = min(1.0, (a.height * 9 / 16) / a.width)
     a.fit = min(1.0, max(0.2, crop_frac / max(0.05, width)))
     a.score += (0.5 * (a.fit - 0.6) + 0.15 * seen) if a.fit >= TIGHT_FIT else (-2.2 - 2.0 * (TIGHT_FIT - a.fit))
@@ -149,6 +154,7 @@ def build_slots(a: Asset) -> None:
     if a.kind != "video":
         a.slots = [(0.0, 99.0)]
         _measure_fit(a)
+        quality.screen(a)
         log(f"edit: photo '{a.title[:40]}' subject fit {a.fit:.2f}")
         return
     usable_end = min(a.duration, 150.0)
@@ -170,6 +176,9 @@ def build_slots(a: Asset) -> None:
             if any(s0 < b1 and s1 > b0 for s0, s1 in spans) else spans
     a.slots = [(s0, s1) for s0, s1 in spans if s1 - s0 >= MIN_SHOT + 0.1]
     _measure_fit(a, usable_end)
+    quality.screen(a, usable_end)
+    if not a.slots:
+        return
     fit = a.fit
     if sharp:
         good = [v for v in sharp if v >= SOFT] or sharp

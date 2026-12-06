@@ -94,6 +94,7 @@ class Asset:
     partial: bool = False        # only the head of the file was downloaded
     sharp: float = -1.0          # focus measure of the centre crop (below SOFT_FOCUS = visibly soft at 1080x1920)
     fit: float = -1.0            # how well the animal fits a 9:16 crop (1 = fully, <0.55 = cropped to pieces, -1 = unknown)
+    seen: float = -1.0           # share of sampled frames where the detector saw an animal (-1 = detector unavailable)
 
     def credit(self) -> dict:
         return {"title": self.title, "url": self.page_url, "author": self.author,
