@@ -1,0 +1,80 @@
+name: Render
+
+run-name: Render ${{ inputs.job_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: "jobs.id (uuid) of the WildCut job to render"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: render-${{ inputs.job_id }}
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      JOB_ID: ${{ inputs.job_id }}
+      WILDCUT_MODEL_DIR: ${{ github.workspace }}/.wildcut-models
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - name: Validate job id
+        run: |
+          if ! printf '%s' "$JOB_ID" | grep -Eqx '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'; then
+            echo "::error::job_id is not a UUID"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install ffmpeg and espeak-ng
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg espeak-ng libsndfile1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: cloud/worker/requirements.txt
+
+      - name: Cache voice and caption models
+        uses: actions/cache@v4
+        with:
+          path: .wildcut-models
+          key: wildcut-models-kokoro-v1.0-whisper-base.en-v1
+
+      - name: Install Python dependencies
+        run: pip install -r cloud/worker/requirements.txt
+
+      - name: Render
+        timeout-minutes: 17
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+        run: python cloud/worker/render.py --job-id "$JOB_ID"
+
+      # The worker records its own failures. This covers the cases where it never got that far
+      # (dependency install failed, step timeout, runner problem). It never overwrites done/failed.
+      - name: Mark job failed
+        if: failure()
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          printf '%s' "$JOB_ID" | grep -Eqx '[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}' || exit 0
+          python -c "import psycopg" 2>/dev/null || pip install -q "psycopg[binary]>=3.2,<4" \
+            || pip install -q --break-system-packages "psycopg[binary]>=3.2,<4"
+          python cloud/worker/render.py --job-id "$JOB_ID" \
+            --mark-failed "The render worker stopped before it could finish. Please try again."

@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+models/
+out/
+work/
+*.mp4
+*.wav
+*.onnx
+*.bin
+assets/music/*.mp3
